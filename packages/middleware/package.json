@@ -1,0 +1,7 @@
+{
+  "name": "@kill-switch/guard",
+  "version": "1.0.0",
+  "main": "src/index.js",
+  "private": true,
+  "dependencies": {}
+}
