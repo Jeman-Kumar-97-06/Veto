@@ -4,7 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const validateRouter = require('./routes/validate');
-
+const adminRouter = require('./routes/admin');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -22,6 +22,7 @@ mongoose.connect(MONGO_URI)
 
 // 3. Mount Routes
 app.use('/api/v1', validateRouter);
+app.use('/api/v1/admin', adminRouter);
 
 // Basic health check route
 app.get('/health', (req, res) => {
