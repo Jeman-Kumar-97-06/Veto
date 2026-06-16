@@ -9,7 +9,8 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev:server":"npm run dev --workspace=packages/server",
     "dev:dashboard":"npm run dev --workspace=packages/dashboard",
-    "build:middleware":"npm run build --workspace=packages/middleware"
+    "build:middleware":"npm run build --workspace=packages/middleware",
+    "test:client":"node packages/middleware/test-simulation.js"
   },
   "keywords": [],
   "author": "",
