@@ -112,6 +112,19 @@ export default function App() {
                 <div style={{ color: '#fff' }}>{lic.productId}</div>
               </div>
               
+              <div style={{ marginTop: '1rem', borderTop: '1px solid #334155', paddingTop: '0.75rem' }}>
+  <div style={{ fontSize: '0.85rem', color: '#38bdf8', marginBottom: '0.5rem', fontWeight: 'bold' }}>📡 LIVE ENVIRONMENT TELEMETRY:</div>
+  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', fontSize: '0.8rem', color: '#94a3b8' }}>
+    <div><strong>Server Host:</strong> <span style={{color: '#fff'}}>{lic.telemetry?.lastSeenHost || 'N/A'}</span></div>
+    <div><strong>Server IP:</strong> <span style={{color: '#fff'}}>{lic.telemetry?.lastSeenIp || 'N/A'}</span></div>
+    <div><strong>Node Env:</strong> <span style={{color: '#fff', color: lic.telemetry?.nodeEnv === 'production' ? '#22c55e' : '#eab308'}}>{lic.telemetry?.nodeEnv || 'N/A'}</span></div>
+    <div><strong>Total Sync Pings:</strong> <span style={{color: '#38bdf8'}}>{lic.telemetry?.totalHits || 0}</span></div>
+  </div>
+  <div style={{ fontSize: '0.75rem', color: '#64748b', marginTop: '0.25rem', fontFamily: 'monospace' }}>
+    Platform: {lic.telemetry?.platform || 'Unknown OS'}
+  </div>
+</div>
+
               {!lic.isActive && (
                 <div style={{ marginTop: '0.75rem', fontSize: '0.8rem', color: '#fca5a5', background: '#7f1d1d', padding: '0.5rem', borderRadius: '4px' }}>
                   <strong>Block Reason:</strong> {lic.revocationReason}

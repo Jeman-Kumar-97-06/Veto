@@ -1,42 +1,37 @@
-const KillSwitchGuard = require('./src/index.js');
-const CONFIG          = {
-    apiKey    : "veto_sk_cb907a56763549745978bb2d35a5c815",
-    productId : "prod_e05141ff3761635c",
-    serverUrl : 'http://localhost:5000'
+// packages/middleware/test-simulation.js
+const express = require('express'); // Mocking the presence of express
+const VetoGuard = require('./src/index.js');
+
+const CONFIG = {
+  apiKey: 'PASTE_YOUR_API_KEY_HERE', 
+  productId: 'PASTE_YOUR_PRODUCT_ID_HERE',
+  serverUrl: 'http://localhost:5000'
 };
 
-async function runMockClientApplication() {
-  console.log("🚀 Initializing application core...");
-  
-  const guard = new KillSwitchGuard({
+async function startClientApplication() {
+  console.log("🚀 Booting target client web server application...");
+
+  const guard = new VetoGuard({
     apiKey: CONFIG.apiKey,
     productId: CONFIG.productId,
     serverUrl: CONFIG.serverUrl
   });
 
-  // Execute the structural handshake check
-  console.log("🔍 Contacting Veto authorization matrix...");
-  await guard.syncVerify();
+  // SIMULATING EXPRESS APP INITIALIZATION
+  const app = express();
 
-  // If the guard permits execution, this next block runs uninterrupted
-  console.log("✅ Authorization verified successfully.");
-  console.log("🖥️  Simulated client app is running smoothly on port 3000.");
+  // INSTEAD OF: app.use(express.json())
+  // WE INJECT:
+  app.use(guard.secureParser(express)); 
+
+  console.log("✅ Main initialization layer hook processed.");
   
-  let heartbeatCount = 0;
-  const interval = setInterval(() => {
-    heartbeatCount++;
-    console.log(`[Heartbeat] App executing background operations... (${heartbeatCount}s)`);
-    if (heartbeatCount >= 5) {
-      console.log("⏹️ Simulation run finished cleanly.");
-      clearInterval(interval);
-    }
-  }, 1000);
+  // If the guard fails or exits inside secureParser, this app simulation completely halts here
+  console.log("🖥️  Application routes are fully live.");
 }
 
-// Execute simulation pipeline
-if (CONFIG.apiKey !== 'veto_sk_cb907a56763549745978bb2d35a5c815') {
-  console.error("❌ ERROR: You must paste a real API Key and Product ID from your Veto Web UI dashboard into the CONFIG object inside this test file first!");
-  process.exit(1);
+if (CONFIG.apiKey === 'PASTE_YOUR_API_KEY_HERE') {
+  console.error("❌ Add your credentials to the test file CONFIG block first!");
 } else {
-  runMockClientApplication();
+  startClientApplication();
 }

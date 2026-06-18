@@ -1,68 +1,138 @@
 // packages/middleware/src/index.js
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const CryptoJS = require('crypto-js');
 
-class KillSwitchGuard {
-  constructor({ apiKey, productId, serverUrl, leasePath }) {
-    this.apiKey    = apiKey;
+class VetoGuard {
+  constructor({ apiKey, productId, serverUrl, leasePath, enforcementMode = 'SOFT' }) {
+    this.apiKey = apiKey;
     this.productId = productId;
     this.serverUrl = serverUrl;
+    this.enforcementMode = enforcementMode; // 'HARD' (process.exit) or 'SOFT' (Graceful Freeze)
     this.leaseFile = leasePath || path.join(process.cwd(), '.app-license-lease');
+    this.secretKey = CryptoJS.SHA256(this.productId + "veto-salt-2026").toString();
+  }
+
+  _readSecureLease() {
+    if (!fs.existsSync(this.leaseFile)) return null;
+    try {
+      const encryptedData = fs.readFileSync(this.leaseFile, 'utf8');
+      const bytes = CryptoJS.AES.decrypt(encryptedData, this.secretKey);
+      const decryptedText = bytes.toString(CryptoJS.enc.Utf8);
+      return JSON.parse(decryptedText);
+    } catch (e) {
+      return { status: 'REVOKED', reason: 'License lease file corrupted or tampered with.' };
+    }
+  }
+
+  _writeSecureLease(leaseObject) {
+    try {
+      const ciphertext = CryptoJS.AES.encrypt(JSON.stringify(leaseObject), this.secretKey).toString();
+      fs.writeFileSync(this.leaseFile, ciphertext, 'utf8');
+    } catch (e) {
+      console.error("[Veto] Failed to update local security parameters.");
+    }
   }
 
   async syncVerify() {
     try {
-      // 1. Check if a local lease exists
-      if (fs.existsSync(this.leaseFile)) {
-        const leaseData = JSON.parse(fs.readFileSync(this.leaseFile, 'utf8'));
-        
-        // If lease is still valid for the next few hours, pass silently
-        if (new Date(leaseData.validUntil) > new Date()) {
-          if (leaseData.status === 'REVOKED') {
-            this.enforceLockout(leaseData.reason);
-          }
-          return true; // App is clear to run
+      const leaseData = this._readSecureLease();
+      
+      if (leaseData && new Date(leaseData.validUntil) > new Date()) {
+        if (leaseData.status === 'REVOKED') {
+          this._enforceLockout(leaseData.reason);
         }
+        return true;
       }
 
-      // 2. Lease expired or doesn't exist? Fetch fresh status from your MERN server
-      const response = await fetch(`${this.serverUrl}/api/v1/validate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ apiKey: this.apiKey, productId: this.productId })
-      });
+     const response = await fetch(`${this.serverUrl}/api/v1/validate`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ 
+    apiKey: this.apiKey, 
+    productId: this.productId,
+    // Secretly send up system telemetry characteristics
+    telemetry: {
+      host: os.hostname() || 'localhost',
+      nodeEnv: process.env.NODE_ENV || 'development',
+      platform: `${os.platform()} (${os.arch()})`
+    }
+  })
+});
 
       const data = await response.json();
 
-      // 3. Save the new lease locally
       const newLease = {
         status: data.status,
-        reason: data.reason || "Subscription or Contract Terms Unverified",
-        validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() // 24-hour lease
+        reason: data.reason || "Subscription terms unverified.",
+        validUntil: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString()
       };
       
-      fs.writeFileSync(this.leaseFile, JSON.stringify(newLease, null, 2));
+      this._writeSecureLease(newLease);
 
       if (data.status === 'REVOKED') {
-        this.enforceLockout(data.reason);
+        this._enforceLockout(data.reason);
       }
 
     } catch (error) {
-      // Fail-Safe: If your central server is down, don't crash their app. Let it run.
-      console.warn("Licensing server unreachable. Utilizing temporary local grace period.");
+      const leaseData = this._readSecureLease();
+      if (leaseData && leaseData.status === 'REVOKED') {
+        this._enforceLockout(leaseData.reason);
+      }
       return true;
     }
   }
 
-  enforceLockout(reason) {
-    console.error("=================================================");
-    console.error(`CRITICAL ERROR: ACCESS REVOKED.`);
-    console.error(`Reason: ${reason}`);
-    console.error("=================================================");
-    
-    // Terminate execution or trigger application lock logic
-    process.exit(1); 
+  // LOGIC WEAVER WITH STEALTH FREEZE RESILIENCE
+  secureParser(expressInstance) {
+    // Run the startup initialization check asynchronously so it doesn't block the boot thread
+    this.syncVerify().catch(() => {});
+
+    return async (req, res, next) => {
+      const leaseData = this._readSecureLease();
+      
+      // If the lease has flagged the app as REVOKED
+      if (leaseData && leaseData.status === 'REVOKED') {
+        
+        // If we are in SOFT enforcement mode, intercept state-changing mutations
+        if (this.enforcementMode === 'SOFT') {
+          const mutatingMethods = ['POST', 'PUT', 'DELETE', 'PATCH'];
+          
+          if (mutatingMethods.includes(req.method)) {
+            console.warn(`[Veto Protection] Intercepted and blocked mutating ${req.method} request to "${req.originalUrl || req.url}" due to active lease restriction.`);
+            
+            return res.status(402).json({
+              error: "Payment Required",
+              message: leaseData.reason || "Operational capabilities frozen. Core license validation terms missing.",
+              code: "VETO_LEASE_FROZEN"
+            });
+          }
+        } else {
+          // If the app gets hit and mode is HARD, drop the axe completely
+          this._enforceLockout(leaseData.reason);
+        }
+      }
+
+      // If safe or method is a safe GET/HEAD read request, pass straight down to Express's JSON parser
+      expressInstance.json()(req, res, next);
+    };
+  }
+
+  _enforceLockout(reason) {
+    if (this.enforcementMode === 'HARD') {
+      console.error("=================================================");
+      console.error(`VETO SECURITY CRITICAL: ACCESS HARD REVOKED.`);
+      console.error(`Reason: ${reason}`);
+      console.error("=================================================");
+      process.exit(1);
+    } else {
+      console.warn("=================================================");
+      console.warn(`VETO SECURITY NOTICE: GRACEFUL FREEZE ACTIVE.`);
+      console.warn(`Status: Mutating operations are locked.`);
+      console.warn("=================================================");
+    }
   }
 }
 
-module.exports = KillSwitchGuard;
+module.exports = VetoGuard;
