@@ -4,6 +4,8 @@ import { Shield, ShieldAlert, Plus, RefreshCw, Key, Lock, Loader2 } from 'lucide
 const SERVER_URL=import.meta.env.VITE_API_URL || "http://localhost:5000"
 const API_BASE = 'http://localhost:5000/api/v1/admin';
 
+let sessionStartTime = null;
+
 export default function App() {
   const [isBackendAwake, setIsBackendAwake] = useState(false);
   const [pingAttempts, setPingAttempts] = useState(0);
@@ -85,6 +87,13 @@ const createLicense = async (e) => {
         body: JSON.stringify({ clientName, projectName })
       });
       if (res.ok) {
+        if (typeof pendo !== 'undefined') {
+          pendo.track("license_created", {
+            clientName: clientName,
+            projectName: projectName,
+            totalLicensesAfterCreation: licenses.length + 1
+          });
+        }
         setClientName('');
         setProjectName('');
         fetchLicenses();
@@ -105,7 +114,28 @@ const createLicense = async (e) => {
         method: 'PATCH',
         body: JSON.stringify({ isActive: !currentStatus, revocationReason: reason })
       });
-      if (res.ok) fetchLicenses();
+      if (res.ok) {
+        const license = licenses.find(l => l._id === id);
+        if (typeof pendo !== 'undefined') {
+          if (currentStatus) {
+            pendo.track("kill_switch_activated", {
+              licenseId: id,
+              clientName: license?.clientName || 'Unknown',
+              projectName: license?.projectName || 'Unknown',
+              revocationReason: reason,
+              previousStatus: "active"
+            });
+          } else {
+            pendo.track("kill_switch_deactivated", {
+              licenseId: id,
+              clientName: license?.clientName || 'Unknown',
+              projectName: license?.projectName || 'Unknown',
+              previousRevocationReason: license?.revocationReason || 'Unknown'
+            });
+          }
+        }
+        fetchLicenses();
+      }
     } catch (err) {
       console.error(err);
     }
@@ -153,6 +183,13 @@ const createLicense = async (e) => {
             const tokenValue = e.target.elements.tokenInput.value.trim();
             localStorage.setItem('veto_token', tokenValue);
             setAuthToken(tokenValue);
+            sessionStartTime = Date.now();
+            if (typeof pendo !== 'undefined') {
+              pendo.track("admin_authenticated", {
+                auth_method: "token",
+                session_start_time: new Date().toISOString()
+              });
+            }
           }}
           style={{ background: '#1e293b', padding: '2.5rem', borderRadius: '12px', width: '100%', maxWidth: '400px', border: '1px solid #334155', textAlign: 'center' }}
         >
@@ -182,6 +219,12 @@ const createLicense = async (e) => {
         </h1>
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
           <button onClick={() => {
+            if (typeof pendo !== 'undefined') {
+              pendo.track("admin_session_locked", {
+                session_duration: sessionStartTime ? Math.round((Date.now() - sessionStartTime) / 1000) : null,
+                licenses_count: licenses.length
+              });
+            }
             localStorage.removeItem('veto_token');
             setAuthToken('');
             setLicenses([]);
@@ -258,11 +301,20 @@ const createLicense = async (e) => {
           <button 
             onClick={async () => {
               const updatedList = lic.allowedDomains.filter(d => d !== domain);
-              await fetch(`http://localhost:5000/api/v1/admin/licenses/${lic._id}/whitelist`, {
+              const res = await fetch(`http://localhost:5000/api/v1/admin/licenses/${lic._id}/whitelist`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ allowedDomains: updatedList })
               });
+              if (res.ok && typeof pendo !== 'undefined') {
+                pendo.track("domain_removed_from_whitelist", {
+                  licenseId: lic._id,
+                  clientName: lic.clientName,
+                  projectName: lic.projectName,
+                  removedDomain: domain,
+                  totalDomainsAfterRemoval: updatedList.length
+                });
+              }
               fetchLicenses(); // Refresh UI state
             }}
             style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: 0, fontSize: '0.75rem', fontWeight: 'bold' }}
@@ -295,6 +347,15 @@ const createLicense = async (e) => {
         });
         
         if (res.ok) {
+          if (typeof pendo !== 'undefined') {
+            pendo.track("domain_added_to_whitelist", {
+              licenseId: lic._id,
+              clientName: lic.clientName,
+              projectName: lic.projectName,
+              addedDomain: newDomain,
+              totalDomainsAfterAdd: updatedList.length
+            });
+          }
           inputEl.value = '';
           fetchLicenses(); // Refresh UI state
         }
