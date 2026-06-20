@@ -182,6 +182,7 @@ const createLicense = async (e) => {
         </h1>
         <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
           <button onClick={() => {
+            pendo.clearSession();
             localStorage.removeItem('veto_token');
             setAuthToken('');
             setLicenses([]);
