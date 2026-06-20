@@ -4,6 +4,28 @@ const path = require('path');
 const os = require('os');
 const CryptoJS = require('crypto-js');
 
+async function pendoTrack(event, visitorId, accountId, properties) {
+  try {
+    await fetch('https://data.pendo.io/data/track', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-pendo-integration-key': '6f0c26c1-d0a2-4f31-a53e-19d7af3bf516'
+      },
+      body: JSON.stringify({
+        type: 'track',
+        event,
+        visitorId,
+        accountId,
+        timestamp: Date.now(),
+        properties
+      })
+    });
+  } catch (err) {
+    // Don't let tracking failures break application flow
+  }
+}
+
 class VetoGuard {
   constructor({ apiKey, productId, serverUrl, leasePath, enforcementMode = 'SOFT' }) {
     this.apiKey = apiKey;
@@ -71,6 +93,15 @@ class VetoGuard {
       
       this._writeSecureLease(newLease);
 
+      pendoTrack('license_lease_synced', this.productId, 'system', {
+        productId: this.productId,
+        syncResult: data.status,
+        leaseValidUntil: newLease.validUntil,
+        clientHost: os.hostname() || 'Unknown',
+        nodeEnv: process.env.NODE_ENV || 'Unknown',
+        platform: `${os.platform()} (${os.arch()})`
+      });
+
       if (data.status === 'REVOKED') {
         this._enforceLockout(data.reason);
       }
@@ -102,6 +133,14 @@ class VetoGuard {
           if (mutatingMethods.includes(req.method)) {
             console.warn(`[Veto Protection] Intercepted and blocked mutating ${req.method} request to "${req.originalUrl || req.url}" due to active lease restriction.`);
             
+            pendoTrack('client_request_blocked', this.productId, 'system', {
+              productId: this.productId,
+              blockedMethod: req.method,
+              blockedUrl: req.originalUrl || req.url,
+              enforcementMode: this.enforcementMode,
+              revocationReason: leaseData.reason || 'Unknown'
+            });
+
             return res.status(402).json({
               error: "Payment Required",
               message: leaseData.reason || "Operational capabilities frozen. Core license validation terms missing.",
@@ -125,6 +164,11 @@ class VetoGuard {
       console.error(`VETO SECURITY CRITICAL: ACCESS HARD REVOKED.`);
       console.error(`Reason: ${reason}`);
       console.error("=================================================");
+      pendoTrack('client_hard_lockout_enforced', this.productId, 'system', {
+        productId: this.productId,
+        revocationReason: reason,
+        enforcementMode: this.enforcementMode
+      });
       process.exit(1);
     } else {
       console.warn("=================================================");

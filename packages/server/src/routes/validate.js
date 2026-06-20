@@ -3,6 +3,28 @@ const express = require('express');
 const router = express.Router();
 const License = require('../models/License');
 
+async function pendoTrack(event, visitorId, accountId, properties) {
+  try {
+    await fetch('https://data.pendo.io/data/track', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-pendo-integration-key': '6f0c26c1-d0a2-4f31-a53e-19d7af3bf516'
+      },
+      body: JSON.stringify({
+        type: 'track',
+        event,
+        visitorId,
+        accountId,
+        timestamp: Date.now(),
+        properties
+      })
+    });
+  } catch (err) {
+    // Don't let tracking failures break application flow
+  }
+}
+
 router.post('/validate', async (req, res) => {
   // Destructure the payload sent by our middleware guard
   const { apiKey, productId, telemetry } = req.body;
@@ -30,6 +52,14 @@ router.post('/validate', async (req, res) => {
       if (!isApproved) {
         // Soft lock or flag rule violation
         await license.save();
+        pendoTrack('domain_violation_detected', license.productId, license.clientName, {
+          productId: license.productId,
+          clientName: license.clientName,
+          projectName: license.projectName,
+          violatingHost: telemetry.host,
+          allowedDomains: license.allowedDomains.join(', '),
+          clientIp: clientIp || 'Unknown'
+        });
         return res.status(403).json({ 
           status: 'REVOKED', 
           reason: `Security Violation: Host environment "${telemetry.host}" is unauthorized for deployment.` 
@@ -40,10 +70,28 @@ router.post('/validate', async (req, res) => {
     // 3. Status Switch Check
     if (!license.isActive) {
       await license.save();
+      pendoTrack('license_validation_completed', license.productId, license.clientName, {
+        productId: license.productId,
+        validationResult: 'REVOKED',
+        clientHost: telemetry?.host || 'Unknown',
+        clientIp: clientIp || 'Unknown',
+        nodeEnv: telemetry?.nodeEnv || 'Unknown',
+        platform: telemetry?.platform || 'Unknown',
+        totalHits: license.telemetry.totalHits
+      });
       return res.json({ status: 'REVOKED', reason: license.revocationReason });
     }
 
     await license.save();
+    pendoTrack('license_validation_completed', license.productId, license.clientName, {
+      productId: license.productId,
+      validationResult: 'ACTIVE',
+      clientHost: telemetry?.host || 'Unknown',
+      clientIp: clientIp || 'Unknown',
+      nodeEnv: telemetry?.nodeEnv || 'Unknown',
+      platform: telemetry?.platform || 'Unknown',
+      totalHits: license.telemetry.totalHits
+    });
     return res.json({ status: 'ACTIVE' });
 
   } catch (err) {
