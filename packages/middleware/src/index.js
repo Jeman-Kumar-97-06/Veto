@@ -46,7 +46,7 @@ class VetoGuard {
         return true;
       }
 
-     const response = await fetch(`${this.serverUrl}/api/v1/validate`, {
+      const response = await fetch(`${this.serverUrl}/api/v1/validate`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({ 

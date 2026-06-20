@@ -67,4 +67,32 @@ router.patch('/licenses/:id', async (req, res) => {
   }
 });
 
+router.patch('/licenses/:id/whitelist', async (req, res) => {
+  const { id } = req.params;
+  const { allowedDomains } = req.body;
+
+  if (!Array.isArray(allowedDomains)) {
+    return res.status(400).json({ error: 'allowedDomains must be an array of strings.' });
+  }
+
+  try {
+    // Clean up domain strings (trim whitespace and convert to lowercase)
+    const cleanedDomains = allowedDomains.map(d => d.trim().toLowerCase()).filter(Boolean);
+
+    const updatedLicense = await License.findByIdAndUpdate(
+      id,
+      { allowedDomains: cleanedDomains },
+      { new: true }
+    );
+
+    if (!updatedLicense) {
+      return res.status(404).json({ error: 'License profile not found' });
+    }
+
+    res.json(updatedLicense);
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to update domain whitelist parameters' });
+  }
+});
+
 module.exports = router;

@@ -5,11 +5,13 @@ const mongoose = require('mongoose');
 const cors = require('cors');
 const validateRouter = require('./routes/validate');
 const adminRouter = require('./routes/admin');
+const requireAdminAuth = require('./middleware/auth');
 const app = express();
 const PORT = process.env.PORT || 5000;
 
 // 1. Middleware
 app.use(cors()); // Allows your React dashboard to make API requests
+
 app.use(express.json()); // Parses incoming JSON payloads
 
 // 2. Database Connection
@@ -22,7 +24,7 @@ mongoose.connect(MONGO_URI)
 
 // 3. Mount Routes
 app.use('/api/v1', validateRouter);
-app.use('/api/v1/admin', adminRouter);
+app.use('/api/v1/admin', requireAdminAuth, adminRouter);
 
 // Basic health check route
 app.get('/health', (req, res) => {
